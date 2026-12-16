@@ -1,0 +1,90 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: QR Venue Ordering MVP
+
+Parameters:
+  OrdersTableName:
+    Type: String
+    Default: VenueOrdersMVP
+
+  StaffPin:
+    Type: String
+    NoEcho: true
+    MinLength: 4
+
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - x86_64
+    Timeout: 15
+    MemorySize: 256
+    Environment:
+      Variables:
+        ORDERS_TABLE: !Ref OrdersTableName
+        STAFF_PIN: !Ref StaffPin
+        JWT_SECRET: !Ref JwtSecret
+        JWT_EXPIRE_HOURS: "12"
+
+Resources:
+
+  VenueHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+
+  OrderApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: app.handler
+
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Scan
+              Resource: !Sub
+                - arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TableName}
+                - TableName: !Ref OrdersTableName
+
+      Events:
+        ApiRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VenueHttpApi
+            Path: /
+            Method: ANY
+
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref VenueHttpApi
+            Path: /{proxy+}
+            Method: ANY
+
+Outputs:
+  ApiBaseUrl:
+    Description: API Gateway endpoint
+    Value: !Sub "https://${VenueHttpApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
